@@ -249,11 +249,14 @@ public class AgentLoop {
                                 AgentMessage.assistant(List.of())));
                     }
 
-                    // Process text content — skip if this chunk is thinking content
-                    // Spring AI marks thinking chunks with a "signature" metadata key
+                    // Process text content — skip if this chunk is thinking content.
+                    // Spring AI 1.x tagged a thinking delta with "signature"; 2.0 tags it with
+                    // "thinking" and emits "signature" on its own trailing chunk. Accept either,
+                    // or thinking leaks into the visible answer.
                     String text = output.getText();
                     Map<String, Object> metadata = output.getMetadata();
-                    boolean isThinkingChunk = metadata != null && metadata.containsKey("signature");
+                    boolean isThinkingChunk = metadata != null
+                            && (metadata.containsKey("thinking") || metadata.containsKey("signature"));
                     if (text != null && !text.isEmpty()) {
                         if (isThinkingChunk) {
                             thinkingAccumulator.append(text);
