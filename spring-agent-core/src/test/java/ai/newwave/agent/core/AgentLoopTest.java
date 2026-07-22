@@ -82,10 +82,20 @@ class AgentLoopTest {
         return ChatResponse.builder().generations(List.of(new Generation(output))).build();
     }
 
+    /** Spring AI 2.0 tags a thinking delta with a "thinking" property. */
     private ChatResponse thinkingChunk(String thinkingDelta) {
+        return thinkingChunk(thinkingDelta, "thinking");
+    }
+
+    /** Spring AI 1.x tagged it with "signature" — still accepted so older streams don't leak. */
+    private ChatResponse legacyThinkingChunk(String thinkingDelta) {
+        return thinkingChunk(thinkingDelta, "signature");
+    }
+
+    private ChatResponse thinkingChunk(String thinkingDelta, String markerKey) {
         AssistantMessage output = AssistantMessage.builder()
                 .content(thinkingDelta)
-                .properties(Map.of("signature", "sig"))
+                .properties(Map.of(markerKey, "marker"))
                 .build();
         return ChatResponse.builder().generations(List.of(new Generation(output))).build();
     }
@@ -158,8 +168,24 @@ class AgentLoopTest {
     }
 
     @Test
+    void legacyThinkingMarker_stillClassifiedAsThinking() {
+        when(chatModel.stream(any(org.springframework.ai.chat.prompt.Prompt.class))).thenReturn(Flux.just(
+                legacyThinkingChunk("Old marker"),
+                textChunk("Answer")
+        ));
+
+        List<AgentMessage> messages = new ArrayList<>();
+        messages.add(AgentMessage.user("Hi"));
+        AgentLoop loop = createLoop(messages, ThinkingLevel.MEDIUM);
+        loop.run().block();
+
+        assertEquals(1, collectedEvents.stream().filter(e -> e instanceof AgentEvent.ThinkingUpdate).count());
+        assertEquals(1, collectedEvents.stream().filter(e -> e instanceof AgentEvent.MessageUpdate).count());
+    }
+
+    @Test
     void thinkingOnly_emitsThinkingUpdateEvents() {
-        // Spring AI sends thinking as getText() with "signature" metadata per chunk
+        // Spring AI sends thinking as getText() with a "thinking" property per chunk
         when(chatModel.stream(any(org.springframework.ai.chat.prompt.Prompt.class))).thenReturn(Flux.just(
                 thinkingChunk("Let me"),
                 thinkingChunk(" think"),
